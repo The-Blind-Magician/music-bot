@@ -14,6 +14,7 @@ import {
   clearAllChannelStates,
   clearQueue,
   enqueueSource,
+  enqueueSourceFront,
   formatSourceLabel,
   getChannelIds,
   getExistingState,
@@ -22,6 +23,7 @@ import {
   removeQueueItem,
   takeNextFromQueue,
 } from "./player-state";
+import { fetchPlaylistEntries } from "./yt-dlp";
 
 let debug = false;
 let binariesReady = false;
@@ -210,17 +212,31 @@ const normalizePlayableSource = (query: string): string => {
     return `ytsearch:${query}`;
   }
 
+  query = query.replace(/index=[0-9]+/, "").trim();
+
   return query;
 };
 
 const addSourceToQueue = (
   channelId: number,
   sourceUrl: string,
+  title: string,
   invokerUserId: number,
 ): string => {
-  const position = enqueueSource(channelId, sourceUrl, invokerUserId);
+  const position = enqueueSource(channelId, sourceUrl, title, invokerUserId);
 
-  return `Added to queue (#${position}): ${formatSourceLabel(sourceUrl)}`;
+  return `Added to queue (#${position}): ${formatSourceLabel(title)}`;
+};
+
+const addSourceToFront = (
+  channelId: number,
+  sourceUrl: string,
+  title: string,
+  invokerUserId: number,
+): string => {
+  const position = enqueueSourceFront(channelId, sourceUrl, title, invokerUserId);
+
+  return `Added to queue (#${position}): ${formatSourceLabel(title)}`;
 };
 
 const buildActionResult = (message: string, channelId?: number | null) => ({
@@ -296,13 +312,14 @@ const playOrQueueSource = async (
   ctx: PluginContext,
   channelId: number,
   sourceUrl: string,
+  title: string,
   settings: Awaited<ReturnType<PluginContext["settings"]["register"]>>,
   invokerUserId: number,
 ) => {
   const state = getState(channelId);
 
   if (state.streamActive || state.streamStarting) {
-    return addSourceToQueue(channelId, sourceUrl, invokerUserId);
+    return addSourceToQueue(channelId, sourceUrl, title, invokerUserId);
   }
 
   const playbackSettings = await getPlaybackSettings(settings);
@@ -433,6 +450,7 @@ const startMusicStream = async (
 
     state.ffmpegProcess = result.process;
     state.currentSong = result.title;
+    state.currentSongUrl = sourceUrl;
     state.currentInvokerUserId = invokerUserId;
     state.currentThumbnailUrl = result.thumbnailUrl ?? null;
     state.playbackStartedAtEpochMs = Date.now();
@@ -559,15 +577,55 @@ const onLoad = async (ctx: PluginContext) => {
       payload.query,
       "You must provide a search query or URL.",
     );
+    
+    let message = "";
     const sourceUrl = normalizePlayableSource(query);
-    const message = await playOrQueueSource(
-      ctx,
-      channelId,
-      sourceUrl,
-      settings,
-      invoker.userId,
-    );
-
+    const playlist = await fetchPlaylistEntries(sourceUrl);
+    if (sourceUrl.includes("list=")) {
+      if (sourceUrl.includes("playlist?")) {
+        for (const entry of playlist) {
+          const [url, title] = entry.split(";");
+          if (url && title) {
+            message = await playOrQueueSource(
+              ctx,
+              channelId,
+              url,
+              title,
+              settings,
+              invoker.userId,
+            );
+          }
+        }
+      } else {
+        for (const entry of playlist.slice(0, 25)) {
+          const [url, title] = entry.split(";");
+          if (url && title) {
+            message = await playOrQueueSource(
+              ctx,
+            channelId,
+            url,
+            title,
+            settings,
+            invoker.userId,
+            );
+          }
+        }
+      }
+    } else {
+      for (const entry of playlist) {
+        const [url, title] = entry.split(";");
+        if (url && title) {
+          message = await playOrQueueSource(
+            ctx,
+          channelId,
+          url,
+          title,
+          settings,
+          invoker.userId,
+          );
+        }
+      }
+    }
     return buildActionResult(message, channelId);
   });
 
@@ -583,9 +641,78 @@ const onLoad = async (ctx: PluginContext) => {
       payload.query,
       "You must provide a search query or URL.",
     );
+    let message = ""
     const sourceUrl = normalizePlayableSource(query);
-    const message = addSourceToQueue(channelId, sourceUrl, invoker.userId);
+    const playlist = await fetchPlaylistEntries(sourceUrl);
+    if (sourceUrl.includes("list=")) {
+      if (sourceUrl.includes("playlist?")) {
+        for (const entry of playlist) {
+          const [url, title] = entry.split(";");
+          if (url && title) {
+            message = addSourceToQueue(channelId, url, title, invoker.userId);
+          }
+        }
+      } else {
+        for (const entry of playlist.slice(0, 25)) {
+          const [url, title] = entry.split(";");
+          if (url && title) {
+            message = addSourceToQueue(channelId, url, title, invoker.userId);
+          }
+        }
+      }
+    } else {
+      for (const entry of playlist) {
+        const [url, title] = entry.split(";");
+        if (url && title) {
+          message = addSourceToQueue(channelId, url, title, invoker.userId);
+        }
+      }
+    }
 
+    return buildActionResult(message, channelId);
+  });
+
+  registerAction("queueNextMusic", async (invoker, payload) => {
+  
+    await assertStreamingBinariesReady();
+    await assertCanControlMusic(ctx, invoker, settings);
+
+    const channelId = requireVoiceChannelId(
+      invoker.currentVoiceChannelId,
+      "You must be in a voice channel to queue music.",
+    );
+    const query = getRequiredText(
+      payload.query,
+      "You must provide a search query or URL.",
+    );
+
+    let message = ""
+    const sourceUrl = normalizePlayableSource(query);
+    const playlist = await fetchPlaylistEntries(sourceUrl);
+    if (sourceUrl.includes("list=")) {
+      if (sourceUrl.includes("playlist?")) {
+        for (const entry of playlist) {
+          const [url, title] = entry.split(";");
+          if (url && title) {
+            message = addSourceToFront(channelId, url, title, invoker.userId);
+          }
+        }
+      } else {
+        for (const entry of playlist.slice(0, 25)) {
+          const [url, title] = entry.split(";");
+          if (url && title) {
+            message = addSourceToFront(channelId, url, title, invoker.userId);
+          }
+        }
+      }
+    } else {
+      for (const entry of playlist) {
+        const [url, title] = entry.split(";");
+        if (url && title) {
+          message = addSourceToFront(channelId, url, title, invoker.userId);
+        }
+      }
+    }
     return buildActionResult(message, channelId);
   });
 
@@ -650,8 +777,41 @@ const onLoad = async (ctx: PluginContext) => {
 
     state.endAction = "stop";
     cleanupChannel(channelId);
+    state.queue = [];
 
     return buildActionResult("Stopped music.", channelId);
+  });
+
+  type TQueueItem = {
+    sourceUrl: string;
+    invokerUserId: number;
+  };
+
+  function shuffleQueue(array: TQueueItem[]) {
+      for (var i = array.length - 1; i > 0; i--) {
+          var j = Math.floor(Math.random() * (i + 1));
+          var temp = array[i]!;
+          array[i] = array[j]!;
+          array[j] = temp;
+      }
+  }
+  
+  registerAction("shuffleQueue", async (invoker) => {
+    await assertCanControlMusic(ctx, invoker, settings);
+
+    const channelId = requireVoiceChannelId(
+      invoker.currentVoiceChannelId,
+      "You must be in a voice channel to shuffle the queue.",
+    );
+    const state = getExistingState(channelId);
+
+    if (!state) {
+      return buildActionResult("No active music stream in this channel.", channelId);
+    }
+
+    shuffleQueue(state.queue);
+
+    return buildActionResult("Shuffled the queue.", channelId);
   });
 
   registerAction("getControlPermissions", async () => {

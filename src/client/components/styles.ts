@@ -2,7 +2,9 @@ import type { CSSProperties } from "react";
 
 const panelStyle: CSSProperties = {
   width: "min(720px, calc(100vw - 20px))",
+  gridTemplateRows: "minmax(0, 1fr)",
   maxWidth: "none",
+  maxHeight: "80vh",
   padding: 14,
   overflow: "hidden",
   display: "grid",
@@ -11,8 +13,9 @@ const panelStyle: CSSProperties = {
 
 const panelBodyStyle: CSSProperties = {
   display: "grid",
-  gridTemplateRows: "auto auto 1fr",
+  gridTemplateRows: "auto auto minmax(0, 1fr)",
   gap: 10,
+  minHeight: 0,
   height: "100%",
 };
 
@@ -39,7 +42,10 @@ const sectionStyle: CSSProperties = {
   borderRadius: 12,
   padding: 10,
   minHeight: 0,
-  overflow: "hidden",
+  maxHeight: "inherit",
+  overflow: "auto",
+  display: "grid",
+  gridTemplateRows: "auto auto minmax(0, 1fr)",
   background: "color-mix(in srgb, currentColor 3%, transparent)",
 };
 
@@ -197,13 +203,13 @@ const queueListStyle: CSSProperties = {
   padding: 0,
   display: "grid",
   gap: 6,
-  maxHeight: "100%",
-  overflowY: "auto",
+  minHeight: 0,
+  overflowY: "scroll",
 };
 
 const queueItemStyle: CSSProperties = {
   display: "grid",
-  gridTemplateColumns: "auto 1fr auto auto",
+  gridTemplateColumns: "auto 1fr auto auto auto",
   gap: 8,
   alignItems: "center",
   fontSize: 12,
@@ -233,7 +239,7 @@ const queueItemMetaStyle: CSSProperties = {
 
 const queueSectionBodyStyle: CSSProperties = {
   display: "grid",
-  gridTemplateRows: "auto 1fr",
+  gridTemplateRows: "auto minmax(0, 1fr)",
   gap: 8,
   minHeight: 0,
 };

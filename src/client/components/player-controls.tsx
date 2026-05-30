@@ -11,10 +11,12 @@ type PlayerControlsProps = {
   onNextTrack: () => Promise<void>;
   onPlay: () => Promise<void>;
   onQueue: () => Promise<void>;
+  onQueueNext: () => Promise<void>;
   onStop: () => Promise<void>;
   query: string;
   setQuery: (value: string) => void;
   canControl: boolean;
+  onShuffle: () => Promise<void>;
 };
 
 const PlayerControls = ({
@@ -27,7 +29,9 @@ const PlayerControls = ({
   onNextTrack,
   onPlay,
   onQueue,
+  onQueueNext,
   onStop,
+  onShuffle,
   query,
   setQuery,
   canControl,
@@ -53,7 +57,7 @@ const PlayerControls = ({
     </div>
 
     <div style={buttonRowStyle}>
-      <Button
+      {/* <Button
         variant="outline"
         onClick={onQueue}
         disabled={
@@ -61,6 +65,16 @@ const PlayerControls = ({
         }
       >
         Add to Queue
+      </Button> */}
+
+      <Button
+        variant="outline"
+        onClick={onQueueNext}
+        disabled={
+          isDisconnected || isBusy || query.trim() === "" || !canControl
+        }
+      >
+        Queue Next
       </Button>
 
       <Button
@@ -68,7 +82,15 @@ const PlayerControls = ({
         onClick={onNextTrack}
         disabled={isDisconnected || isBusy || !canSkip || !canControl}
       >
-        Next
+        Skip
+      </Button>
+
+      <Button
+        variant="outline"
+        onClick={onShuffle}
+        disabled={isDisconnected || isBusy || !canSkip || !canControl}
+      >
+        Shuffle
       </Button>
 
       <Button

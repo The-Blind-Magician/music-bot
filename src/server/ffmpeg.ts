@@ -83,7 +83,7 @@ const spawnMusicStream = async (
 
   if (isYouTubeUrl(options.sourceUrl)) {
     options.log("Using yt-dlp -> ffmpeg pipe mode for YouTube source");
-
+    try {
     const metadata = await fetchYouTubeMetadata(options.sourceUrl, {
       log: options.log,
       error: options.error,
@@ -108,6 +108,11 @@ const spawnMusicStream = async (
 
     inputSource = "pipe:0";
     inputArgs = [];
+
+    } catch (err) {
+      options.error("Error fetching YouTube metadata:", err);
+      title = options.sourceUrl;
+    }
   }
 
   const volumeLevel = Math.min(100, Math.max(0, options.volume ?? 100)) / 100;

@@ -14,6 +14,7 @@ import {
 } from "./styles";
 import { PlayIcon, XIcon } from "./icons";
 import { useUserById } from "../store/hooks";
+import { TbBrowserMaximize } from "react-icons/tb";
 
 type PlayerQueueProps = {
   isBusy: boolean;
@@ -51,6 +52,12 @@ const QueueItem = ({
         <div>{item.label}</div>
         <div style={queueItemMetaStyle}>Added by {invoker?.name}</div>
       </div>
+      <IconButton
+        icon={TbBrowserMaximize}  
+        variant="ghost"
+        size="sm"
+        onClick={() => window.open(item.url, "_blank")}
+      />
       <IconButton
         icon={PlayIcon}
         variant="ghost"

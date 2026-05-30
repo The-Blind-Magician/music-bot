@@ -7,6 +7,7 @@ import type { TMusicStreamResult } from "./ffmpeg";
 
 type TQueueItem = {
   sourceUrl: string;
+  title: string;
   invokerUserId: number;
 };
 
@@ -18,6 +19,7 @@ type ChannelStreamState = {
   routerCloseHandler: ((...args: unknown[]) => void) | null;
   producerCloseHandler: ((...args: unknown[]) => void) | null;
   currentSong: string | null;
+  currentSongUrl: string | null;
   currentInvokerUserId: number | null;
   currentThumbnailUrl: string | null;
   streamActive: boolean;
@@ -39,6 +41,7 @@ const createInitialState = (): ChannelStreamState => ({
   routerCloseHandler: null,
   producerCloseHandler: null,
   currentSong: null,
+  currentSongUrl: null,
   currentInvokerUserId: null,
   currentThumbnailUrl: null,
   streamActive: false,
@@ -75,10 +78,22 @@ const formatSourceLabel = (sourceUrl: string): string => {
 const enqueueSource = (
   channelId: number,
   sourceUrl: string,
+  title: string,
   invokerUserId: number,
 ): number => {
   const state = getState(channelId);
-  state.queue.push({ sourceUrl, invokerUserId });
+  state.queue.push({ sourceUrl, title, invokerUserId });
+  return state.queue.length;
+};
+
+const enqueueSourceFront = (
+  channelId: number,
+  sourceUrl: string,
+  title: string,
+  invokerUserId: number,
+): number => {
+  const state = getState(channelId);
+  state.queue.unshift({ sourceUrl, title, invokerUserId });
   return state.queue.length;
 };
 
@@ -137,7 +152,7 @@ const buildQueueText = (channelId: number): string => {
   lines.push("Queue:");
 
   for (const [index, item] of state.queue.entries()) {
-    lines.push(`${index + 1}. ${formatSourceLabel(item.sourceUrl)}`);
+    lines.push(`${index + 1}. ${formatSourceLabel(item.title)}`);
   }
 
   return lines.join("\n");
@@ -146,12 +161,14 @@ const buildQueueText = (channelId: number): string => {
 const buildQueueEntries = (state: ChannelStreamState): PlayerQueueEntry[] =>
   state.queue.map((item, index) => ({
     position: index + 1,
-    label: formatSourceLabel(item.sourceUrl),
+    label: item.title,
+    url: formatSourceLabel(item.sourceUrl),
     invokerUserId: item.invokerUserId,
   }));
 
 const emptyPlayerStateSnapshot = (): PlayerStateSnapshot => ({
   currentSong: null,
+  currentSongUrl: null,
   currentInvokerUserId: null,
   currentThumbnailUrl: null,
   streamActive: false,
@@ -174,6 +191,7 @@ const getPlayerStateSnapshot = (
 
   return {
     currentSong: state.currentSong,
+    currentSongUrl: state.currentSongUrl,
     currentInvokerUserId: state.currentInvokerUserId,
     currentThumbnailUrl: state.currentThumbnailUrl,
     streamActive: state.streamActive,
@@ -201,6 +219,7 @@ export {
   clearAllChannelStates,
   clearQueue,
   enqueueSource,
+  enqueueSourceFront,
   formatSourceLabel,
   getChannelIds,
   getExistingState,

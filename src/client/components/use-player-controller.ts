@@ -11,10 +11,12 @@ type PendingAction =
   | "clean"
   | "play"
   | "queue"
+  | "queueNext"
   | "stop"
   | "remove"
   | "next"
   | "jump"
+  | "shuffle"
   | null;
 
 const usePlayerController = (open: boolean) => {
@@ -138,6 +140,20 @@ const usePlayerController = (open: boolean) => {
     setQuery("");
   };
 
+  const handleQueueNext = async () => {
+    const trimmedQuery = query.trim();
+
+    if (!trimmedQuery) {
+      setMessage("Enter a YouTube URL, search query, or direct audio URL.");
+      return;
+    }
+
+    await runAction("queueNext", () =>
+      callAction("queueNextMusic", { query: trimmedQuery }),
+    );
+    setQuery("");
+  };
+
   const handleStop = async () => {
     await runAction("stop", () => callAction("stopMusic"));
   };
@@ -160,6 +176,10 @@ const usePlayerController = (open: boolean) => {
     await runAction("jump", () => callAction("jumpToQueueItem", { position }));
   };
 
+  const handleShuffleQueue = async () => {
+    await runAction("shuffle", () => callAction("shuffleQueue"));
+  }
+
   const isBusy = pendingAction !== null;
   const isDisconnected = !currentVoiceChannelId;
   const playback = getPlaybackProgress(playerState);
@@ -171,8 +191,10 @@ const usePlayerController = (open: boolean) => {
     handleNextTrack,
     handlePlay,
     handleQueue,
+    handleQueueNext,
     handleRemoveQueueItem,
     handleStop,
+    handleShuffleQueue,
     isBusy,
     isDisconnected,
     isRefreshing,

@@ -17,6 +17,7 @@ import { useUserById } from "../store/hooks";
 
 type PlayerCurrentTrackProps = {
   currentSong: string | null;
+  currentSongUrl: string | null;
   currentInvokerUserId: number | null;
   thumbnailUrl: string | null;
   durationSeconds: number | null;
@@ -26,6 +27,7 @@ type PlayerCurrentTrackProps = {
 
 const PlayerCurrentTrack = ({
   currentSong,
+  currentSongUrl,
   currentInvokerUserId,
   thumbnailUrl,
   durationSeconds,
@@ -50,9 +52,16 @@ const PlayerCurrentTrack = ({
         </div>
 
         <div style={currentTrackContentStyle}>
-          <div style={currentTrackLabelStyle}>Now Playing</div>
+          <div style={currentTrackLabelStyle}>Now Playing
+          </div>
 
-          <div style={currentTrackTitleStyle}>{currentSong}</div>
+          <div style={currentTrackTitleStyle}>
+            {currentSongUrl ? (
+              <a href={currentSongUrl}>{currentSong}</a>
+            ) : (
+              currentSong
+            )}
+          </div>
           <div style={currentTrackInvokerStyle}>Added by {invoker?.name}</div>
         </div>
       </div>

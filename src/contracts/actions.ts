@@ -1,11 +1,13 @@
 type PlayerQueueEntry = {
   position: number;
   label: string;
+  url: string;
   invokerUserId: number;
 };
 
 type PlayerStateSnapshot = {
   currentSong: string | null;
+  currentSongUrl: string | null;
   currentInvokerUserId: number | null;
   currentThumbnailUrl: string | null;
   streamActive: boolean;
@@ -39,6 +41,10 @@ type Actions = {
     payload: { query: string };
     response: PlayerActionResponse;
   };
+  queueNextMusic: {
+    payload: { query: string };
+    response: PlayerActionResponse;
+  };
   removeQueueItem: {
     payload: { position: number };
     response: PlayerActionResponse;
@@ -52,6 +58,10 @@ type Actions = {
     response: PlayerActionResponse;
   };
   stopMusic: {
+    payload: void;
+    response: PlayerActionResponse;
+  };
+  shuffleQueue: {
     payload: void;
     response: PlayerActionResponse;
   };

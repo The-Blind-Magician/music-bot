@@ -37,7 +37,7 @@ const isYouTubeUrl = (url: string): boolean =>
   url.includes("youtu.be") ||
   url.startsWith("ytsearch:");
 
-const getYtDlpBaseArgs = async (options: TYtDlpOptions): Promise<string[]> => {
+const getYtDlpBaseArgs = async (options: TYtDlpOptions, args?: string[]): Promise<string[]> => {
   const cookiesPath = getCookiesPath();
   const cookiesArgs = (await pathExists(cookiesPath))
     ? ["--cookies", cookiesPath]
@@ -48,11 +48,12 @@ const getYtDlpBaseArgs = async (options: TYtDlpOptions): Promise<string[]> => {
     "--js-runtimes",
     "bun",
     "--no-warnings",
-    "--no-playlist",
+    // "--no-playlist",
     "--socket-timeout",
     String(YT_DLP_SOCKET_TIMEOUT_SECONDS),
     ...cookiesArgs,
     ...proxyArgs,
+    ...(args ?? []),
   ];
 
   options.log(`Yt-dlp base arguments:`, baseArgs.join(" "));
@@ -134,7 +135,7 @@ const fetchYouTubeAudio = async (
   options.log("Using yt-dlp binary at:", ytDlpPath);
   options.log("Fetching audio URL from YouTube:", sourceUrl);
 
-  const base = await getYtDlpBaseArgs(options);
+  const base = await getYtDlpBaseArgs(options, ["--no-playlist"]);
 
   const cmd = [
     ytDlpPath,
@@ -215,6 +216,41 @@ const parseYtDlpMetadata = (
   return { title, thumbnailUrl, durationSeconds };
 };
 
+const fetchPlaylistEntries = async (
+  sourceUrl: string,
+): Promise<string[]> => {
+  const ytDlpPath = getYtDlpBinaryPath();
+  const options: TYtDlpOptions = {
+    log: console.log,
+    error: console.error,
+    debug: console.debug,
+  };
+  
+  const base = await getYtDlpBaseArgs(options);
+  const cmd = [
+    ytDlpPath,
+    ...base,
+    "--flat-playlist",
+    "--skip-download",
+    "--print",
+    "%(webpage_url)s;%(title)s",
+    sourceUrl,
+  ];
+  options.log("Fetching YouTube metadata via yt-dlp:", sourceUrl);
+
+  const res = await runYtDlp(cmd, "playlist URL fetch", options);
+
+  if (res.exitCode !== 0) {
+    throw new Error(`yt-dlp playlist URL fetch failed (exit ${res.exitCode})`);
+  }
+
+  const urls = res.stdout.trim().split(/\r?\n/).filter(line => line.trim().startsWith("http"));
+
+  options.log("Playlist URLs fetched:", urls);
+
+  return urls;
+};
+
 const fetchYouTubeMetadata = async (
   sourceUrl: string,
   options: TYtDlpOptions,
@@ -224,13 +260,14 @@ const fetchYouTubeMetadata = async (
   const cmd = [
     ytDlpPath,
     ...base,
+    "--no-playlist",
     "--dump-single-json",
     "--skip-download",
     sourceUrl,
   ];
 
   options.log("Fetching YouTube metadata via yt-dlp:", sourceUrl);
-
+  try {
   const res = await runYtDlp(cmd, "metadata fetch", options);
 
   if (res.exitCode !== 0) {
@@ -238,6 +275,10 @@ const fetchYouTubeMetadata = async (
   }
 
   return parseYtDlpMetadata(res.stdout, sourceUrl);
+  } catch (err) {
+    options.error("Error fetching YouTube metadata:", err);
+    return { title: sourceUrl };
+  }
 };
 
 const spawnYouTubeAudioPipe = async (
@@ -270,6 +311,7 @@ const spawnYouTubeAudioPipe = async (
 export {
   fetchYouTubeAudio,
   fetchYouTubeMetadata,
+  fetchPlaylistEntries,
   spawnYouTubeAudioPipe,
   isYouTubeUrl,
 };

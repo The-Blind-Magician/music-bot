@@ -30,8 +30,10 @@ const Player = memo(({ canControl }: TPlayerProps) => {
     handleNextTrack,
     handlePlay,
     handleQueue,
+    handleQueueNext,
     handleRemoveQueueItem,
     handleStop,
+    handleShuffleQueue,
     isBusy,
     isDisconnected,
     message,
@@ -77,7 +79,9 @@ const Player = memo(({ canControl }: TPlayerProps) => {
               onNextTrack={handleNextTrack}
               onPlay={handlePlay}
               onQueue={handleQueue}
+              onQueueNext={handleQueueNext}
               onStop={handleStop}
+              onShuffle={handleShuffleQueue}
               query={query}
               setQuery={setQuery}
             />
@@ -89,6 +93,7 @@ const Player = memo(({ canControl }: TPlayerProps) => {
             {playerState.streamActive ? (
               <PlayerCurrentTrack
                 currentSong={playerState.currentSong}
+                currentSongUrl={playerState.currentSongUrl}
                 currentInvokerUserId={playerState.currentInvokerUserId}
                 thumbnailUrl={playerState.currentThumbnailUrl}
                 durationSeconds={playerState.currentTrackDurationSeconds}
