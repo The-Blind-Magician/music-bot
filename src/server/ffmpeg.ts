@@ -177,11 +177,6 @@ const spawnMusicStream = async (
 
     inputSource = "pipe:0";
     inputArgs = [];
-
-    } catch (err) {
-      options.error("Error fetching YouTube metadata:", err);
-      title = options.sourceUrl;
-    }
   }
 
   const volumeLevel = Math.min(100, Math.max(0, options.volume ?? 100)) / 100;
