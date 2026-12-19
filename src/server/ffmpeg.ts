@@ -2,6 +2,7 @@ import { getFfmpegBinaryPath } from "./paths";
 import {
   fetchYouTubeMetadata,
   isYouTubeUrl,
+  logYtDlpLine,
   spawnYouTubeAudioPipe,
 } from "./yt-dlp";
 
@@ -34,6 +35,60 @@ type TMusicOptions = {
 };
 
 const FORCE_KILL_TIMEOUT_MS = 1500;
+
+const readLines = async (
+  stream: ReadableStream<Uint8Array>,
+  onLine: (line: string) => void,
+): Promise<void> => {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+
+  let buffer = "";
+  let reads = 0;
+
+  const flush = (text: string) => {
+    const trimmedLine = text.trim();
+
+    if (trimmedLine) onLine(trimmedLine);
+  };
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+
+      buffer += decoder.decode(value, { stream: true });
+
+      // progress rewrites the line with \r, so both terminators end a line
+      const lines = buffer.split(/\r\n|[\n\r]/);
+
+      buffer = lines.pop() ?? "";
+
+      for (const line of lines) flush(line);
+
+      // a tiny yield, so a chatty process cannot starve the event loop
+      if (++reads % 25 === 0) await new Promise<void>((r) => setTimeout(r, 0));
+    }
+
+    flush(buffer);
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch { }
+  }
+};
+
+const logFfmpegLine = (line: string, options: TMusicOptions): void => {
+  if (/\[(error|fatal|panic)\]/.test(line)) {
+    options.error("[FFmpeg]", line);
+
+    return;
+  }
+
+  options.log("[FFmpeg]", line);
+};
+
 const pendingForcedKill = new WeakSet<object>();
 
 const terminateProcess = (
@@ -49,7 +104,7 @@ const terminateProcess = (
 
   try {
     process.kill("SIGTERM");
-  } catch {}
+  } catch { }
 
   if (pendingForcedKill.has(process as unknown as object)) {
     return;
@@ -64,7 +119,7 @@ const terminateProcess = (
 
     try {
       process.kill("SIGKILL");
-    } catch {}
+    } catch { }
   }, FORCE_KILL_TIMEOUT_MS);
 };
 
@@ -83,28 +138,42 @@ const spawnMusicStream = async (
 
   if (isYouTubeUrl(options.sourceUrl)) {
     options.log("Using yt-dlp -> ffmpeg pipe mode for YouTube source");
-    try {
-    const metadata = await fetchYouTubeMetadata(options.sourceUrl, {
+
+    const ytDlpOptions = {
       log: options.log,
       error: options.error,
       debug: options.debug,
       proxy: options.proxy,
-    });
+    };
 
-    title = metadata.title;
-    thumbnailUrl = metadata.thumbnailUrl;
-    durationSeconds = metadata.durationSeconds;
+    // metadata and audio are two independent yt-dlp runs, and each one pays
+    // the full extraction cost. Running them side by side halves the wait
+    // before the first audio byte instead of paying both in sequence.
+    const [metadataResult, pipeResult] = await Promise.allSettled([
+      fetchYouTubeMetadata(options.sourceUrl, ytDlpOptions),
+      spawnYouTubeAudioPipe(options.sourceUrl, ytDlpOptions),
+    ]);
 
-    ytDlpProcess = await spawnYouTubeAudioPipe(options.sourceUrl, {
-      log: options.log,
-      error: options.error,
-      debug: options.debug,
-      proxy: options.proxy,
-    });
+    if (pipeResult.status === "rejected") {
+      throw pipeResult.reason;
+    }
 
-    if (!ytDlpProcess.stdout) {
+    if (metadataResult.status === "rejected") {
+      terminateProcess(pipeResult.value);
+
+      throw metadataResult.reason;
+    }
+
+    if (!pipeResult.value.stdout) {
+      terminateProcess(pipeResult.value);
+
       throw new Error("yt-dlp pipe is not available");
     }
+
+    title = metadataResult.value.title;
+    thumbnailUrl = metadataResult.value.thumbnailUrl;
+    durationSeconds = metadataResult.value.durationSeconds;
+    ytDlpProcess = pipeResult.value;
 
     inputSource = "pipe:0";
     inputArgs = [];
@@ -144,7 +213,7 @@ const spawnMusicStream = async (
     "-hide_banner",
     "-nostats",
     "-loglevel",
-    "warning",
+    "level+warning",
 
     ...inputArgs,
     "-re",
@@ -186,65 +255,18 @@ const spawnMusicStream = async (
     stdin: ytDlpProcess?.stdout ?? "ignore",
   });
 
-  // stderr forwarder (with a tiny yield to prevent event-loop starvation)
-  (async () => {
-    if (!ffmpegProcess.stderr) return;
+  if (ffmpegProcess.stderr) {
+    readLines(ffmpegProcess.stderr, (line) =>
+      logFfmpegLine(line, options),
+    ).catch((err: unknown) => options.error("[FFmpeg stderr error]", err));
+  }
 
-    const reader = ffmpegProcess.stderr.getReader();
-    const decoder = new TextDecoder();
-
-    let reads = 0;
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-
-        if (done) break;
-
-        const text = decoder.decode(value, { stream: true });
-
-        if (text.trim()) options.error("[FFmpeg]", text.trim());
-
-        reads++;
-
-        if (reads % 25 === 0) await new Promise<void>((r) => setTimeout(r, 0));
-      }
-    } catch (err) {
-      options.error("[FFmpeg stderr error]", err);
-    } finally {
-      try {
-        reader.releaseLock();
-      } catch {}
-    }
-  })();
-
-  // yt-dlp stderr forwarder (useful for extractor/proxy/cookie diagnostics)
-  (async () => {
-    if (!ytDlpProcess?.stderr || typeof ytDlpProcess.stderr === "number") {
-      return;
-    }
-
-    const reader = ytDlpProcess.stderr.getReader();
-    const decoder = new TextDecoder();
-
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-
-        if (done) break;
-
-        const text = decoder.decode(value, { stream: true });
-
-        if (text.trim()) options.error("[yt-dlp]", text.trim());
-      }
-    } catch (err) {
-      options.error("[yt-dlp stderr error]", err);
-    } finally {
-      try {
-        reader.releaseLock();
-      } catch {}
-    }
-  })();
+  // extractor, proxy and cookie diagnostics, most of it routine progress
+  if (ytDlpProcess?.stderr && typeof ytDlpProcess.stderr !== "number") {
+    readLines(ytDlpProcess.stderr, (line) => logYtDlpLine(line, options)).catch(
+      (err: unknown) => options.error("[yt-dlp stderr error]", err),
+    );
+  }
 
   if (ytDlpProcess) {
     ytDlpProcess.exited.then((exitCode) => {
@@ -282,5 +304,6 @@ const killMusicStream = (process: TSpawnedStreamProcess | null): void => {
   }
 };
 
-export { spawnMusicStream, killMusicStream };
+export { killMusicStream, spawnMusicStream };
 export type { TMusicOptions, TMusicStreamResult, TSpawnedStreamProcess };
+
