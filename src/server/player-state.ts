@@ -7,10 +7,13 @@ import type {
 } from "@sharkord/plugin-sdk";
 import type { PlayerQueueEntry, PlayerStateSnapshot } from "../contract";
 import type { TMusicStreamResult } from "./ffmpeg";
+import type { AudioCache } from "./audio-cache";
 
 type TQueueItem = {
+  id: string;
   sourceUrl: string;
   title: string;
+  thumbnailUrl: string | null;
   invokerUserId: number;
 };
 
@@ -24,10 +27,14 @@ type ChannelStreamState = {
   producerCloseHandler: ((...args: unknown[]) => void) | null;
   currentSong: string | null;
   currentSongUrl: string | null;
+  currentSourceUrl: string | null;
+  currentAudioCache: AudioCache | null;
   currentInvokerUserId: number | null;
   currentThumbnailUrl: string | null;
   streamActive: boolean;
   streamStarting: boolean;
+  pausedAtEpochMs: number | null;
+  playbackGeneration: number;
   playbackStartedAtEpochMs: number | null;
   currentTrackDurationSeconds: number | null;
   volume: number;
@@ -49,10 +56,14 @@ const createInitialState = (): ChannelStreamState => ({
   producerCloseHandler: null,
   currentSong: null,
   currentSongUrl: null,
+  currentSourceUrl: null,
+  currentAudioCache: null,
   currentInvokerUserId: null,
   currentThumbnailUrl: null,
   streamActive: false,
   streamStarting: false,
+  pausedAtEpochMs: null,
+  playbackGeneration: 0,
   playbackStartedAtEpochMs: null,
   currentTrackDurationSeconds: null,
   volume: DEFAULT_VOLUME,
@@ -84,25 +95,10 @@ const formatSourceLabel = (sourceUrl: string): string => {
 
 const enqueueSource = (
   channelId: number,
-  sourceUrl: string,
-  title: string,
-  invokerUserId: number,
+  item: Omit<TQueueItem, "id">,
 ): number => {
   const state = getState(channelId);
-  state.queue.push({ sourceUrl, title, invokerUserId });
-  return state.queue.length;
-};
-
-const enqueueSourceFront = (
-  channelId: number,
-  sourceUrl: string,
-  title: string,
-  invokerUserId: number,
-): number => {
-  const state = getState(channelId);
-
-  state.queue.push({ sourceUrl, invokerUserId });
-
+  state.queue.push({ ...item, id: crypto.randomUUID() });
   return state.queue.length;
 };
 
@@ -132,11 +128,31 @@ const removeQueueItem = (
   return removedItem ?? null;
 };
 
+const reorderQueueItem = (
+  channelId: number,
+  itemId: string,
+  targetId: string,
+): TQueueItem | null => {
+  const state = getExistingState(channelId);
+  if (!state) return null;
+
+  const from = state.queue.findIndex((item) => item.id === itemId);
+  const to = state.queue.findIndex((item) => item.id === targetId);
+  if (from < 0 || to < 0) return null;
+
+  const [item] = state.queue.splice(from, 1);
+  if (!item) return null;
+  state.queue.splice(to, 0, item);
+  return item;
+};
+
 const buildQueueEntries = (state: ChannelStreamState): PlayerQueueEntry[] =>
   state.queue.map((item, index) => ({
+    id: item.id,
     position: index + 1,
     label: item.title,
-    url: formatSourceLabel(item.sourceUrl),
+    url: /^https?:\/\//i.test(item.sourceUrl) ? item.sourceUrl : null,
+    thumbnailUrl: item.thumbnailUrl,
     invokerUserId: item.invokerUserId,
   }));
 
@@ -147,6 +163,7 @@ const emptyPlayerStateSnapshot = (): PlayerStateSnapshot => ({
   currentThumbnailUrl: null,
   streamActive: false,
   streamStarting: false,
+  pausedAtEpochMs: null,
   playbackStartedAtEpochMs: null,
   currentTrackDurationSeconds: null,
   volume: DEFAULT_VOLUME,
@@ -169,6 +186,7 @@ const getPlayerStateSnapshot = (
     currentThumbnailUrl: state.currentThumbnailUrl,
     streamActive: state.streamActive,
     streamStarting: state.streamStarting,
+    pausedAtEpochMs: state.pausedAtEpochMs,
     playbackStartedAtEpochMs: state.playbackStartedAtEpochMs,
     currentTrackDurationSeconds: state.currentTrackDurationSeconds,
     volume: state.volume,
@@ -179,6 +197,7 @@ const getPlayerStateSnapshot = (
 const getChannelIds = (): number[] => Array.from(channelStreams.keys());
 
 const clearAllChannelStates = (): void => {
+  for (const state of channelStreams.values()) state.currentAudioCache?.dispose();
   channelStreams.clear();
 };
 
@@ -187,13 +206,13 @@ export {
   DEFAULT_VOLUME,
   emptyPlayerStateSnapshot,
   enqueueSource,
-  enqueueSourceFront,
   formatSourceLabel,
   getChannelIds,
   getExistingState,
   getPlayerStateSnapshot,
   getState,
   removeQueueItem,
+  reorderQueueItem,
   takeNextFromQueue,
 };
-export type { ChannelStreamState };
+export type { ChannelStreamState, TQueueItem };

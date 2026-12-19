@@ -9,6 +9,7 @@ const setDataDir = (value: string): void => {
 const getBinDir = (): string => path.join(dataDir, "bin");
 
 const getDownloadDir = (): string => path.join(dataDir, "downloads");
+const getAudioCacheDir = (): string => path.join(dataDir, "audio-cache");
 
 const getBinaryPath = (name: string): string => path.join(getBinDir(), name);
 
@@ -22,6 +23,7 @@ const getCookiesPath = (): string => path.join(getBinDir(), "cookies.txt");
 
 export {
   getBinDir,
+  getAudioCacheDir,
   getBinaryPath,
   getCookiesPath,
   getDownloadDir,

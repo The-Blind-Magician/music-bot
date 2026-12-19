@@ -1,14 +1,17 @@
 import { useCanUseAction, usePush } from "@sharkord/plugin-sdk/client";
 import { useCallback, useEffect, useState } from "react";
 import type { PlayerStateSnapshot, TSharkord } from "../contract";
+import { getElapsedSeconds } from "./playback-time";
 import { callAction, useCurrentVoiceChannelId } from "./store";
 
 const EMPTY_PLAYER_STATE: PlayerStateSnapshot = {
   currentSong: null,
+  currentSongUrl: null,
   currentInvokerUserId: null,
   currentThumbnailUrl: null,
   streamActive: false,
   streamStarting: false,
+  pausedAtEpochMs: null,
   playbackStartedAtEpochMs: null,
   currentTrackDurationSeconds: null,
   volume: 50,
@@ -33,25 +36,20 @@ const formatDuration = (totalSeconds: number | null): string => {
 const useElapsedSeconds = (player: PlayerStateSnapshot): number | null => {
   const startedAt = player.playbackStartedAtEpochMs;
   const isPlaying = player.streamActive && startedAt !== null;
-  const [now, setNow] = useState(() => Date.now());
+  const isTicking = isPlaying && player.pausedAtEpochMs === null;
+  const [, setNow] = useState(() => Date.now());
 
   useEffect(() => {
-    if (!isPlaying) return;
+    if (!isTicking) return;
 
     setNow(Date.now());
 
     const interval = window.setInterval(() => setNow(Date.now()), 1000);
 
     return () => window.clearInterval(interval);
-  }, [isPlaying, startedAt]);
+  }, [isTicking, startedAt]);
 
-  if (!isPlaying || startedAt === null) return null;
-
-  const elapsed = Math.max(0, Math.floor((now - startedAt) / 1000));
-
-  return player.currentTrackDurationSeconds === null
-    ? elapsed
-    : Math.min(elapsed, player.currentTrackDurationSeconds);
+  return getElapsedSeconds(player, Date.now());
 };
 
 const usePlayer = () => {
@@ -61,9 +59,13 @@ const usePlayer = () => {
     play: useCanUseAction<TSharkord>("playMusic"),
     skip: useCanUseAction<TSharkord>("nextMusic"),
     stop: useCanUseAction<TSharkord>("stopMusic"),
+    pause: useCanUseAction<TSharkord>("pauseMusic"),
+    resume: useCanUseAction<TSharkord>("resumeMusic"),
     volume: useCanUseAction<TSharkord>("setVolume"),
     jump: useCanUseAction<TSharkord>("jumpToQueueItem"),
     remove: useCanUseAction<TSharkord>("removeQueueItem"),
+    clear: useCanUseAction<TSharkord>("clearQueue"),
+    reorder: useCanUseAction<TSharkord>("reorderQueueItem"),
   };
   const [player, setPlayer] = useState(EMPTY_PLAYER_STATE);
   const [error, setError] = useState("");
@@ -137,10 +139,15 @@ const usePlayer = () => {
     progressPercent,
     remove: (position: number) =>
       run(() => callAction("removeQueueItem", { position })),
+    clearQueue: () => run(() => callAction("clearQueue")),
+    reorder: (itemId: string, targetId: string) =>
+      run(() => callAction("reorderQueueItem", { itemId, targetId })),
     jumpTo: (position: number) =>
       run(() => callAction("jumpToQueueItem", { position })),
     skip: () => run(() => callAction("nextMusic")),
     stop: () => run(() => callAction("stopMusic")),
+    pause: () => run(() => callAction("pauseMusic")),
+    resume: () => run(() => callAction("resumeMusic")),
     setVolume: (volume: number) => run(() => callAction("setVolume", { volume })),
   };
 };

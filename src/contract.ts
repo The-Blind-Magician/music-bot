@@ -1,15 +1,20 @@
 type PlayerQueueEntry = {
+  id: string;
   position: number;
   label: string;
+  url: string | null;
+  thumbnailUrl: string | null;
   invokerUserId: number;
 };
 
 type PlayerStateSnapshot = {
   currentSong: string | null;
+  currentSongUrl: string | null;
   currentInvokerUserId: number | null;
   currentThumbnailUrl: string | null;
   streamActive: boolean;
   streamStarting: boolean;
+  pausedAtEpochMs: number | null;
   playbackStartedAtEpochMs: number | null;
   currentTrackDurationSeconds: number | null;
   volume: number;
@@ -35,6 +40,14 @@ type TSharkord = {
       payload: { position: number };
       response: PlayerActionResponse;
     };
+    clearQueue: {
+      payload: void;
+      response: PlayerActionResponse;
+    };
+    reorderQueueItem: {
+      payload: { itemId: string; targetId: string };
+      response: PlayerActionResponse;
+    };
     nextMusic: {
       payload: void;
       response: PlayerActionResponse;
@@ -44,6 +57,14 @@ type TSharkord = {
       response: PlayerActionResponse;
     };
     stopMusic: {
+      payload: void;
+      response: PlayerActionResponse;
+    };
+    pauseMusic: {
+      payload: void;
+      response: PlayerActionResponse;
+    };
+    resumeMusic: {
       payload: void;
       response: PlayerActionResponse;
     };

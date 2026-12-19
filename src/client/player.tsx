@@ -9,15 +9,13 @@ import { memo, useEffect, useState } from "react";
 import {
   MuteIcon,
   NoteIcon,
-  PlayIcon,
   SearchIcon,
-  SkipIcon,
-  StopIcon,
   VolumeIcon,
 } from "./icons";
 import { Queue } from "./queue";
 import { useUserName } from "./store";
 import { panelStyle } from "./styles";
+import { Transport } from "./transport";
 import { formatDuration, usePlayer } from "./use-player";
 
 type PlayerPanelProps = {
@@ -27,14 +25,18 @@ type PlayerPanelProps = {
 const PlayerPanel = ({ controller }: PlayerPanelProps) => {
   const {
     can,
+    clearQueue,
     elapsedSeconds,
     error,
     isBusy,
     jumpTo,
+    pause,
     play,
     player,
     progressPercent,
     remove,
+    reorder,
+    resume,
     setVolume,
     skip,
     stop,
@@ -48,6 +50,7 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
   useEffect(() => setVolumeDraft(player.volume), [player.volume]);
 
   const isPlaying = player.streamActive;
+  const isPaused = player.pausedAtEpochMs !== null;
   const isLoading = player.streamStarting;
   const canSubmit = query.trim() !== "" && !isBusy && can.play;
 
@@ -107,12 +110,20 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
         </div>
 
         <div>
-          <div
-            className={isPlaying ? "mb-eyebrow" : "mb-eyebrow mb-eyebrow-idle"}
-          >
-            {isPlaying ? "Now playing" : "Idle"}
+          {isPlaying && player.currentSongUrl ? (
+            <a className="mb-eyebrow mb-link" href={player.currentSongUrl} target="_blank" rel="noopener noreferrer">
+              {isPaused ? "Paused" : "Now playing"}
+            </a>
+          ) : (
+            <div className={isPlaying ? "mb-eyebrow" : "mb-eyebrow mb-eyebrow-idle"}>
+              {isPlaying ? (isPaused ? "Paused" : "Now playing") : "Idle"}
+            </div>
+          )}
+          <div className="mb-title">
+            {isPlaying && player.currentSongUrl ? (
+              <a className="mb-link" href={player.currentSongUrl} target="_blank" rel="noopener noreferrer">{title}</a>
+            ) : title}
           </div>
-          <div className="mb-title">{title}</div>
           <div className="mb-sub">
             {!can.play
               ? "You cannot control the player"
@@ -137,31 +148,15 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
       </div>
 
       <div className="mb-controls">
-        <div className="mb-transport">
-          <button
-            type="button"
-            className="mb-ctrl mb-ctrl-main"
-            title={isPlaying ? "Stop" : "Nothing to stop"}
-            aria-label={isPlaying ? "Stop playback" : "Nothing to stop"}
-            disabled={isBusy || !isPlaying || !can.stop}
-            onClick={stop}
-          >
-            {isPlaying ? <StopIcon size={20} /> : <PlayIcon size={22} />}
-          </button>
-
-          <button
-            type="button"
-            className="mb-ctrl"
-            title="Skip to the next track"
-            aria-label="Skip to the next track"
-            disabled={
-              isBusy || !can.skip || (!isPlaying && player.queue.length === 0)
-            }
-            onClick={skip}
-          >
-            <SkipIcon size={22} />
-          </button>
-        </div>
+        <Transport
+          player={player}
+          isBusy={isBusy}
+          can={can}
+          onPause={pause}
+          onResume={resume}
+          onStop={stop}
+          onSkip={skip}
+        />
 
         <div className="mb-volume">
           {volume === 0 ? <MuteIcon /> : <VolumeIcon />}
@@ -190,8 +185,12 @@ const PlayerPanel = ({ controller }: PlayerPanelProps) => {
           isBusy={isBusy}
           canJump={can.jump}
           canRemove={can.remove}
+          canClear={can.clear}
+          canReorder={can.reorder}
           onJump={jumpTo}
           onRemove={remove}
+          onClear={clearQueue}
+          onReorder={reorder}
         />
       ) : (
         <div className="mb-empty">The queue is empty.</div>
@@ -217,7 +216,7 @@ const Player = memo(() => {
           aria-label="Music player"
         >
           <NoteIcon />
-          {controller.player.streamActive ? <span className="mb-dot" /> : null}
+          {controller.player.streamActive && controller.player.pausedAtEpochMs === null ? <span className="mb-dot" /> : null}
         </button>
       </PopoverTrigger>
 

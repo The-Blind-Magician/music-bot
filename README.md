@@ -25,13 +25,30 @@ to a voice channel:
 
 - **Search or paste a link** — plays it when the channel is idle, queues it when
   something is already on.
+- YouTube playlists are added as individual tracks; links containing
+  `start_radio` are limited to the first 25. When idle, the first track starts
+  and the rest are queued. Queue titles link to their sources and show thumbnails
+  when available.
 - **Stop** — stops playback and clears the channel's playback state.
+- **Pause / Play** — pauses the current track and resumes from its position.
+  Finite YouTube tracks up to four hours are cached while playing, so resuming
+  reuses the downloaded audio and metadata without another yt-dlp request. The
+  temporary cache is removed when the track ends, is skipped, or is stopped;
+  abandoned cache files are removed after 24 hours on the next plugin load.
+  If a cached track exceeds 1 GiB, its playback stops. Live, unknown-duration, longer, and
+  direct-link streams are not cached; live or non-seekable streams may not
+  resume at the same position.
 - **Skip** — moves to the next queued track.
 - **Volume** — the master level everyone hears. ffmpeg bakes the level in when
   a track starts, so a change applies from the next track on. To change what
   *you* hear right now, use the volume control on the stream's card in the
   voice channel, which Sharkord provides per listener.
 - Hover a queue row to play it immediately or drop it from the queue.
+- Use the X beside the queue count to clear all queued tracks without stopping
+  the current track.
+- Drag the grip at the left of a queue row to reorder it. With a keyboard,
+  focus the grip, press Space, move with the arrow keys, and press Space again
+  to drop (or Escape to cancel).
 
 ## Permissions
 

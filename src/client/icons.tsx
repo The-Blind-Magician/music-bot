@@ -50,6 +50,14 @@ const PlayIcon = ({ size = 20 }: IconProps) => (
   </Icon>
 );
 
+/** lucide: pause */
+const PauseIcon = ({ size = 20 }: IconProps) => (
+  <Icon size={size} fill="currentColor">
+    <rect x="5" y="4" width="4" height="16" rx="1" />
+    <rect x="15" y="4" width="4" height="16" rx="1" />
+  </Icon>
+);
+
 /** lucide: square */
 const StopIcon = ({ size = 18 }: IconProps) => (
   <Icon size={size} fill="currentColor">
@@ -93,10 +101,24 @@ const CloseIcon = ({ size = 14 }: IconProps) => (
   </Icon>
 );
 
+/** lucide: grip-vertical */
+const GripIcon = ({ size = 16 }: IconProps) => (
+  <Icon size={size}>
+    <circle cx="9" cy="5" r="1" />
+    <circle cx="9" cy="12" r="1" />
+    <circle cx="9" cy="19" r="1" />
+    <circle cx="15" cy="5" r="1" />
+    <circle cx="15" cy="12" r="1" />
+    <circle cx="15" cy="19" r="1" />
+  </Icon>
+);
+
 export {
   CloseIcon,
+  GripIcon,
   MuteIcon,
   NoteIcon,
+  PauseIcon,
   PlayIcon,
   SearchIcon,
   SkipIcon,

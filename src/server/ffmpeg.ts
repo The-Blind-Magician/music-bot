@@ -1,9 +1,11 @@
 import { getFfmpegBinaryPath } from "./paths";
+import { createAudioCache, type AudioCache } from "./audio-cache";
 import {
   fetchYouTubeMetadata,
   isYouTubeUrl,
   logYtDlpLine,
   spawnYouTubeAudioPipe,
+  type TYtDlpMetadataResult,
 } from "./yt-dlp";
 
 type TSpawnedStreamProcess = {
@@ -14,8 +16,10 @@ type TSpawnedStreamProcess = {
 type TMusicStreamResult = {
   process: TSpawnedStreamProcess;
   title: string;
+  webpageUrl?: string;
   thumbnailUrl?: string;
   durationSeconds?: number;
+  audioCache?: AudioCache;
 };
 
 type TMusicOptions = {
@@ -28,6 +32,10 @@ type TMusicOptions = {
   volume?: number; // 0-100, default 100
   bitrate?: string;
   proxy?: string;
+  startAtSeconds?: number;
+  cacheAudio?: boolean;
+  cachedAudio?: AudioCache;
+  cachedMetadata?: TYtDlpMetadataResult;
   log: (...messages: unknown[]) => void;
   error: (...messages: unknown[]) => void;
   debug: (...messages: unknown[]) => void;
@@ -131,12 +139,24 @@ const spawnMusicStream = async (
 
   let inputSource = options.sourceUrl;
   let inputArgs: string[] = [];
-  let title = options.sourceUrl;
-  let thumbnailUrl: string | undefined;
-  let durationSeconds: number | undefined;
+  let title = options.cachedMetadata?.title ?? options.sourceUrl;
+  let webpageUrl = options.cachedMetadata?.webpageUrl ??
+    (/^https?:\/\//i.test(options.sourceUrl) ? options.sourceUrl : undefined);
+  let thumbnailUrl: string | undefined = options.cachedMetadata?.thumbnailUrl;
+  let durationSeconds: number | undefined = options.cachedMetadata?.durationSeconds;
   let ytDlpProcess: ReturnType<typeof Bun.spawn> | null = null;
+  let audioCache = options.cachedAudio;
+  let inputStream: ReadableStream<Uint8Array> | undefined;
 
-  if (isYouTubeUrl(options.sourceUrl)) {
+  if (audioCache) {
+    if (!options.cachedMetadata) throw new Error("Cached audio metadata is unavailable.");
+    title = options.cachedMetadata.title;
+    webpageUrl = options.cachedMetadata.webpageUrl;
+    thumbnailUrl = options.cachedMetadata.thumbnailUrl;
+    durationSeconds = options.cachedMetadata.durationSeconds;
+    inputSource = "pipe:0";
+    inputStream = audioCache.createReader();
+  } else if (isYouTubeUrl(options.sourceUrl)) {
     options.log("Using yt-dlp -> ffmpeg pipe mode for YouTube source");
 
     const ytDlpOptions = {
@@ -150,7 +170,9 @@ const spawnMusicStream = async (
     // the full extraction cost. Running them side by side halves the wait
     // before the first audio byte instead of paying both in sequence.
     const [metadataResult, pipeResult] = await Promise.allSettled([
-      fetchYouTubeMetadata(options.sourceUrl, ytDlpOptions),
+      options.cachedMetadata
+        ? Promise.resolve(options.cachedMetadata)
+        : fetchYouTubeMetadata(options.sourceUrl, ytDlpOptions),
       spawnYouTubeAudioPipe(options.sourceUrl, ytDlpOptions),
     ]);
 
@@ -164,16 +186,41 @@ const spawnMusicStream = async (
       throw metadataResult.reason;
     }
 
-    if (!pipeResult.value.stdout) {
+    const stdout = pipeResult.value.stdout;
+    if (!stdout || typeof stdout === "number") {
       terminateProcess(pipeResult.value);
 
       throw new Error("yt-dlp pipe is not available");
     }
 
     title = metadataResult.value.title;
+    webpageUrl = metadataResult.value.webpageUrl ?? webpageUrl;
     thumbnailUrl = metadataResult.value.thumbnailUrl;
     durationSeconds = metadataResult.value.durationSeconds;
-    ytDlpProcess = pipeResult.value;
+    const pipe = pipeResult.value;
+    if (pipe.stderr && typeof pipe.stderr !== "number") {
+      readLines(pipe.stderr, (line) => logYtDlpLine(line, options)).catch(
+        (err: unknown) => options.error("[yt-dlp stderr error]", err),
+      );
+    }
+    pipe.exited.then((exitCode) => {
+      if (exitCode !== 0) options.error(`[yt-dlp] exited with code ${exitCode}`);
+      else options.debug("[yt-dlp] stream finished");
+    });
+
+    const canCache = options.cacheAudio && !metadataResult.value.isLive &&
+      durationSeconds !== undefined && durationSeconds > 0 && durationSeconds <= 4 * 60 * 60;
+    if (canCache) {
+      try {
+        audioCache = await createAudioCache(
+          stdout, pipe.exited, () => terminateProcess(pipe), options.error,
+        );
+      } catch (err) {
+        options.error("Unable to create audio cache; streaming directly:", err);
+      }
+    }
+    inputStream = audioCache ? audioCache.createReader() : stdout;
+    ytDlpProcess = audioCache ? null : pipe;
 
     inputSource = "pipe:0";
     inputArgs = [];
@@ -214,6 +261,9 @@ const spawnMusicStream = async (
     "-re",
     "-readrate_initial_burst",
     "0",
+    ...(options.startAtSeconds && options.startAtSeconds > 0
+      ? ["-ss", String(options.startAtSeconds)]
+      : []),
     "-i",
     inputSource,
 
@@ -243,34 +293,25 @@ const spawnMusicStream = async (
   options.debug("Starting music stream with FFmpeg...");
   options.debug("Command:", ffmpegPath, ...ffmpegArgs);
 
-  const ffmpegProcess = Bun.spawn({
-    cmd: [ffmpegPath, ...ffmpegArgs],
-    stdout: "ignore",
-    stderr: "pipe",
-    stdin: ytDlpProcess?.stdout ?? "ignore",
-  });
+  let ffmpegProcess: ReturnType<typeof Bun.spawn>;
+  try {
+    ffmpegProcess = Bun.spawn({
+      cmd: [ffmpegPath, ...ffmpegArgs],
+      stdout: "ignore",
+      stderr: "pipe",
+      stdin: inputStream ?? "ignore",
+    });
+  } catch (err) {
+    try { if (inputStream) void inputStream.cancel().catch(() => {}); } catch {}
+    if (audioCache && !options.cachedAudio) void audioCache.dispose();
+    if (ytDlpProcess) terminateProcess(ytDlpProcess);
+    throw err;
+  }
 
-  if (ffmpegProcess.stderr) {
+  if (ffmpegProcess.stderr && typeof ffmpegProcess.stderr !== "number") {
     readLines(ffmpegProcess.stderr, (line) =>
       logFfmpegLine(line, options),
     ).catch((err: unknown) => options.error("[FFmpeg stderr error]", err));
-  }
-
-  // extractor, proxy and cookie diagnostics, most of it routine progress
-  if (ytDlpProcess?.stderr && typeof ytDlpProcess.stderr !== "number") {
-    readLines(ytDlpProcess.stderr, (line) => logYtDlpLine(line, options)).catch(
-      (err: unknown) => options.error("[yt-dlp stderr error]", err),
-    );
-  }
-
-  if (ytDlpProcess) {
-    ytDlpProcess.exited.then((exitCode) => {
-      if (exitCode !== 0) {
-        options.error(`[yt-dlp] exited with code ${exitCode}`);
-      } else {
-        options.debug("[yt-dlp] stream finished");
-      }
-    });
   }
 
   ffmpegProcess.exited.then(() => {
@@ -284,8 +325,10 @@ const spawnMusicStream = async (
   return {
     process: { ffmpeg: ffmpegProcess, ytDlp: ytDlpProcess },
     title,
+    webpageUrl,
     thumbnailUrl,
     durationSeconds,
+    audioCache,
   };
 };
 
